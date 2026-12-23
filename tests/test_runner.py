@@ -38,6 +38,9 @@ def test_full_profile_runs_optional_checks():
         ({"env_in_logs": True}, "secrets.env-not-in-logs"),
         ({"binary_safe": False}, "filesystem.binary-roundtrip"),
         ({"snapshot_restores": False}, "snapshot.restore-integrity"),
+        ({"runtime_socket_mounted": True}, "isolation.no-runtime-socket"),
+        ({"dangerous_capabilities": True}, "isolation.no-dangerous-capabilities"),
+        ({"kernel_tunables_writable": True}, "isolation.kernel-tunables-readonly"),
         ({"leak_on_kill": True}, "lifecycle.no-leftovers"),
     ],
 )

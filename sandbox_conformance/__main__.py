@@ -36,6 +36,12 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--fake-profile", default="conformant", choices=sorted(PROFILES))
     run.add_argument("--parallel", type=int, default=4, help="sandboxes for the quota check (default 4)")
     run.add_argument("--allow-host", default="example.com", help="host used by the allowlist check")
+    run.add_argument(
+        "--kernel-boundary",
+        choices=("shared", "guest"),
+        default="shared",
+        help="guest: the sandbox has its own kernel (microVM, gVisor), so isolation checks are skipped (default shared)",
+    )
 
     sub.add_parser("list", help="print the check catalogue")
     return parser
@@ -67,7 +73,7 @@ def _cmd_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     except ValueError as exc:
         parser.error(str(exc))
     provider = _build_provider(args)
-    options = {"parallel": args.parallel, "allow_host": args.allow_host}
+    options = {"parallel": args.parallel, "allow_host": args.allow_host, "kernel_boundary": args.kernel_boundary}
 
     def _terminate(signum, _frame):
         raise SystemExit(128 + signum)

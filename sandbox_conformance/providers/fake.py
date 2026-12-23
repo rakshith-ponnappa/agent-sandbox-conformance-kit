@@ -42,6 +42,10 @@ class FakeBehaviour:
     logs_supported: bool = True
     pty_supported: bool = False
     git_available: bool = False
+    runtime_socket_mounted: bool = False
+    dangerous_capabilities: bool = False
+    user_namespace: bool = False
+    kernel_tunables_writable: bool = False
 
 
 PROFILES: dict[str, FakeBehaviour] = {
@@ -216,6 +220,17 @@ class FakeSandbox:
             if not self.behaviour.git_available:
                 return 127, "", "fake: git: command not found\n"
             return 0, "CLONED\n", ""
+        if kind == "runtime-socket":
+            found = "SOCKET:/var/run/docker.sock\n" if self.behaviour.runtime_socket_mounted else ""
+            return 0, found + "PROBE-DONE\n", ""
+        if kind == "capabilities":
+            # Docker's default set, or every capability as with --privileged.
+            mask = "000001ffffffffff" if self.behaviour.dangerous_capabilities else "00000000a80425fb"
+            uid_map = "0 100000 65536" if self.behaviour.user_namespace else "0 0 4294967295"
+            return 0, f"CapEff:\t{mask}\nUIDMAP:{uid_map}\n", ""
+        if kind == "kernel-tunables":
+            state = "WRITABLE" if self.behaviour.kernel_tunables_writable else "READONLY"
+            return 0, f"{state}:/proc/sys/kernel/core_pattern\nPROBE-DONE\n", ""
         return 127, "", f"fake: unknown probe {kind}\n"
 
 
