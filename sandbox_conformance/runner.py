@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import atexit
 import json
+import re
 import threading
 import time
+import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -241,3 +243,33 @@ def render_markdown(report: Report, *, include_evidence: bool = True) -> str:
 
 def render_json(report: Report) -> str:
     return json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n"
+
+
+# Characters that XML 1.0 does not allow, even when escaped.
+_XML_INVALID = re.compile("[^\\t\\n\\r\\x20-\\ud7ff\\ue000-\\ufffd\\U00010000-\\U0010ffff]")
+
+
+def render_junit(report: Report) -> str:
+    """JUnit XML, one test case per check. Evidence stays in the JSON and Markdown reports."""
+
+    def clean(text: str) -> str:
+        return _XML_INVALID.sub("\ufffd", text)
+
+    summary = report.summary()
+    suite = ET.Element(
+        "testsuite",
+        name=clean(f"sandbox-conformance.{report.provider}"),
+        tests=str(len(report.results)),
+        failures=str(summary["FAIL"]),
+        errors=str(summary["ERROR"]),
+        skipped=str(summary["SKIP"]),
+        time=f"{sum(r.duration_s for r in report.results):.3f}",
+        timestamp=report.started_at,
+    )
+    tags = {Status.FAIL: "failure", Status.ERROR: "error", Status.SKIP: "skipped"}
+    for r in report.results:
+        case = ET.SubElement(suite, "testcase", classname=r.category, name=r.id, time=f"{r.duration_s:.3f}")
+        if r.status in tags:
+            ET.SubElement(case, tags[r.status], message=clean(r.message))
+    ET.indent(suite)
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(suite, encoding="unicode") + "\n"

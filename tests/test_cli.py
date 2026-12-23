@@ -48,3 +48,9 @@ def test_run_exits_nonzero_on_failures():
 def test_unknown_category_is_rejected():
     with pytest.raises(SystemExit):
         main(["run", "--provider", "fake", "--only", "nonexistent"])
+
+
+def test_run_writes_junit(tmp_path):
+    path = tmp_path / "junit.xml"
+    assert main(["run", "--provider", "fake", "--only", "isolation", "--junit", str(path)]) == 0
+    assert 'name="isolation.no-runtime-socket"' in path.read_text()

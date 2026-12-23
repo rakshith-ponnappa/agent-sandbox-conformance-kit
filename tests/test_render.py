@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import json
+import xml.etree.ElementTree as ET
 
 from sandbox_conformance.checks.base import CheckContext, Evidence
 from sandbox_conformance.providers import FakeProvider
-from sandbox_conformance.runner import CheckResult, LiveRegistry, Report, Status, render_json, render_markdown
+from sandbox_conformance.runner import CheckResult, LiveRegistry, Report, Status, render_json, render_junit, render_markdown
 
 
 def _report() -> Report:
@@ -68,3 +69,22 @@ def test_evidence_output_is_truncated():
     stdout = ctx.evidence[-1].stdout
     assert len(stdout) < 2100
     assert stdout.endswith("[truncated 3001 chars]")
+
+
+def test_junit_report_maps_statuses():
+    suite = ET.fromstring(render_junit(_report()).split("\n", 1)[1])
+    assert {k: suite.get(k) for k in ("tests", "failures", "errors", "skipped")} == {
+        "tests": "4", "failures": "1", "errors": "1", "skipped": "1",
+    }
+    cases = {case.get("name"): case for case in suite}
+    assert len(cases["lifecycle.create-run"]) == 0
+    assert cases["network.metadata-unreachable"].find("failure").get("message") == "reachable | via\nbridge"
+    assert cases["network.allowlist"].find("skipped") is not None
+    assert cases["quota.parallel-teardown"].find("error") is not None
+
+
+def test_junit_report_stays_parseable_with_control_characters():
+    report = _report()
+    report.results[1].message = "bad \x00 byte and \x1b[31m colour <&>"
+    suite = ET.fromstring(render_junit(report).split("\n", 1)[1])
+    assert "colour <&>" in suite[1].find("failure").get("message")

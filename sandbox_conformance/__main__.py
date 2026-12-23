@@ -11,7 +11,7 @@ from typing import Sequence
 from . import __version__
 from .checks import ALL_CHECKS, CATEGORIES
 from .providers import PROFILES, PROVIDER_NAMES, FakeProvider, LocalDockerProvider
-from .runner import ICONS, CheckResult, render_json, render_markdown, run_checks, select_checks
+from .runner import ICONS, CheckResult, render_json, render_junit, render_markdown, run_checks, select_checks
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -32,6 +32,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--json", type=Path, metavar="PATH", help="write the JSON report here")
     run.add_argument("--md", type=Path, metavar="PATH", help="write the Markdown report here")
+    run.add_argument("--junit", type=Path, metavar="PATH", help="write a JUnit XML report here (for CI test reporting)")
     run.add_argument("--image", default=None, help="container image for local-docker (default python:3.12-slim)")
     run.add_argument("--fake-profile", default="conformant", choices=sorted(PROFILES))
     run.add_argument("--parallel", type=int, default=4, help="sandboxes for the quota check (default 4)")
@@ -88,6 +89,8 @@ def _cmd_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         args.json.write_text(render_json(report), encoding="utf-8")
     if args.md:
         args.md.write_text(render_markdown(report), encoding="utf-8")
+    if args.junit:
+        args.junit.write_text(render_junit(report), encoding="utf-8")
     summary = report.summary()
     print(f"\n{report.provider}: " + ", ".join(f"{k}={v}" for k, v in summary.items()))
     return 0 if report.ok else 1
