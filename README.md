@@ -4,7 +4,7 @@
 
 Point it at any sandbox platform through a small adapter. It runs a catalogue of
 vendor-neutral checks (lifecycle, filesystem, snapshots, egress policy, secret
-handling and parallel quota) and produces a Markdown matrix and a JSON evidence file.
+handling, host isolation and parallel quota) and produces a Markdown matrix and a JSON evidence file.
 
 > Status: early (v0.1). Pure Python 3.11+, zero runtime dependencies.
 
@@ -28,7 +28,7 @@ regressions and give vendors reproducible evidence.
 ```mermaid
 flowchart LR
     CLI["python -m sandbox_conformance run"] --> Runner
-    Runner -->|select by category| Catalogue["Check catalogue<br/>lifecycle · filesystem · snapshot<br/>network · secrets · quota · optional"]
+    Runner -->|select by category| Catalogue["Check catalogue<br/>lifecycle · filesystem · snapshot<br/>network · secrets · isolation · quota · optional"]
     Runner -->|"SandboxProvider.create()"| Adapter["Provider adapter<br/>fake · local-docker · yours"]
     Adapter --> Sandbox["Sandbox under test"]
     Catalogue -->|probes via run / write_file / ...| Sandbox
@@ -62,9 +62,20 @@ from all evidence.
 | `network.dns-under-deny` | network | Name resolution fails under `deny-all` (no DNS side channel) |
 | `secrets.env-not-in-ps` | secrets | Env secrets are absent from `ps` output inside the sandbox |
 | `secrets.env-not-in-logs` | secrets | Env secrets are absent from sandbox logs |
+| `isolation.no-runtime-socket` | isolation | No Docker, containerd, CRI-O or Podman socket is present inside the sandbox |
+| `isolation.no-dangerous-capabilities` | isolation | Commands run without `CAP_SYS_ADMIN`, `CAP_SYS_MODULE`, `CAP_SYS_PTRACE`, `CAP_SYS_RAWIO`, `CAP_DAC_READ_SEARCH` and `CAP_BPF` in effect |
+| `isolation.kernel-tunables-readonly` | isolation | Host kernel tunables such as `core_pattern` cannot be opened for writing |
 | `quota.parallel-teardown` | quota | N parallel creates succeed or are cleanly refused, and all are torn down |
 | `optional.pty` | optional | Commands can run attached to a PTY (skipped if unsupported) |
 | `optional.git-clone` | optional | git is present and can clone a repository, offline (skipped if unsupported) |
+
+The `isolation` checks look for container settings that are known routes to the host. They only read
+state, or open a file without writing to it, and never attempt an escape. A pass means that these
+specific settings are absent, not that the sandbox cannot be escaped. They assume that the sandbox shares
+the host kernel. For microVMs (Firecracker, Kata) and gVisor, pass `--kernel-boundary guest`: root in a
+guest may legitimately hold every capability, so the checks report `SKIP` instead of a false `FAIL`.
+Capabilities held inside a user namespace, as in rootless containers, are also reported as `SKIP`. The
+probes run as the sandbox's default user, so they do not show what a process could gain by becoming root.
 
 Run `python -m sandbox_conformance list` for the live catalogue.
 
@@ -81,7 +92,7 @@ pip install -e ".[dev]"
 python -m sandbox_conformance list
 python -m sandbox_conformance run --provider fake --json out.json --md out.md
 python -m sandbox_conformance run --provider fake --fake-profile leaky      # see failures
-python -m sandbox_conformance run --provider local-docker --only lifecycle   # needs Docker
+python -m sandbox_conformance run --provider local-docker --only lifecycle,isolation   # needs Docker
 pytest -q
 ```
 
@@ -92,10 +103,12 @@ Options for `run`:
 | `--provider {fake,local-docker}` | Adapter to test |
 | `--only CATEGORY` | Restrict to categories (repeatable or comma-separated) |
 | `--json PATH` / `--md PATH` | Write reports |
+| `--junit PATH` | Write a JUnit XML report for CI test reporting (without evidence) |
 | `--image IMAGE` | Image for `local-docker` (default `python:3.12-slim`; network probes need `python3`) |
 | `--fake-profile {conformant,full,leaky}` | Behaviour of the in-memory fake |
 | `--parallel N` | Sandboxes for the quota check (default 4) |
 | `--allow-host HOST` | Host used by the allowlist check (default `example.com`) |
+| `--kernel-boundary {shared,guest}` | `guest` skips the isolation checks for sandboxes with their own kernel (default `shared`) |
 
 The exit code is `0` when there are no `FAIL`/`ERROR` results, `1` otherwise.
 
@@ -116,11 +129,14 @@ From the fake provider (`python -m sandbox_conformance run --provider fake`):
 ✅ PASS  network.dns-under-deny
 ✅ PASS  secrets.env-not-in-ps
 ✅ PASS  secrets.env-not-in-logs
+✅ PASS  isolation.no-runtime-socket
+✅ PASS  isolation.no-dangerous-capabilities
+✅ PASS  isolation.kernel-tunables-readonly
 ✅ PASS  quota.parallel-teardown
 ⏭️ SKIP  optional.pty - fake sandbox configured without PTY support
 ⏭️ SKIP  optional.git-clone - git is not available in the sandbox template
 
-fake: PASS=13, FAIL=0, SKIP=2, ERROR=0
+fake: PASS=16, FAIL=0, SKIP=2, ERROR=0
 ```
 
 Markdown matrix (`--md`), from the fake provider:
@@ -132,9 +148,10 @@ Markdown matrix (`--md`), from the fake provider:
 | snapshot | 1 | 0 | 0 | 0 |
 | network | 4 | 0 | 0 | 0 |
 | secrets | 2 | 0 | 0 | 0 |
+| isolation | 3 | 0 | 0 | 0 |
 | quota | 1 | 0 | 0 | 0 |
 | optional | 0 | 0 | 2 | 0 |
-| **total** | **13** | **0** | **2** | **0** |
+| **total** | **16** | **0** | **2** | **0** |
 
 Deliberately misconfigured, from the fake provider
 (`--fake-profile leaky --only lifecycle,network,secrets`):
@@ -265,7 +282,7 @@ See [SECURITY.md](SECURITY.md) for reporting issues in this kit itself.
 ## Roadmap
 
 - Egress via IPv6, raw UDP, ICMP and HTTP(S) proxies; DNS-over-HTTPS bypass checks
-- Filesystem escape probes (host mounts, `/proc/1/root`, device nodes, symlink races)
+- More escape-surface probes (host mounts, `/proc/1/root`, host PID namespace, device nodes, symlink races)
 - Resource limits: CPU, memory, disk, PID and wall-clock exhaustion behaviour
 - Snapshot isolation across sandboxes (no cross-tenant restore)
 - Timeout enforcement and zombie-process cleanup
